@@ -33,17 +33,21 @@ class VillageSeeder extends Seeder
         $chunk = [];
         $chunkSize = 1000;
         $tableName = app($villageModel)->getTable();
-        $isPostgres = DB::getDriverName() === 'pgsql';
-        $count = array_sum(array_map('count', $villagesByDistrict));
 
         $this->command?->info('Seeding villages...');
 
-        if (isset($this->output)) {
-            $this->output->progressStart($count);
-        }
+        $triggersDisabled = false;
 
-        if ($isPostgres) {
-            DB::statement('ALTER TABLE '.$tableName.' DISABLE TRIGGER ALL');
+        if (DB::getDriverName() === 'pgsql') {
+            if (self::roleIsSuperuser()) {
+                DB::statement('ALTER TABLE '.$tableName.' DISABLE TRIGGER ALL');
+                $triggersDisabled = true;
+            } else {
+                $this->command?->warn(
+                    'Database role is not a superuser; skipping DISABLE TRIGGER ALL.'.
+                    ' Foreign key checks stay enabled, so seeding will be slower.'
+                );
+            }
         }
 
         try {
@@ -73,10 +77,6 @@ class VillageSeeder extends Seeder
                     ];
                     $total++;
 
-                    if (isset($this->output)) {
-                        $this->output->progressAdvance();
-                    }
-
                     if (count($chunk) >= $chunkSize) {
                         $villageModel::insert($chunk);
                         $chunk = [];
@@ -88,15 +88,25 @@ class VillageSeeder extends Seeder
                 $villageModel::insert($chunk);
             }
         } finally {
-            if ($isPostgres) {
+            if ($triggersDisabled) {
                 DB::statement('ALTER TABLE '.$tableName.' ENABLE TRIGGER ALL');
             }
         }
 
-        if (isset($this->output)) {
-            $this->output->progressFinish();
-        }
-
         $this->command?->info('Seeded '.$total.' villages from postcode.');
+    }
+
+    /**
+     * Determine whether the current database role is a PostgreSQL superuser.
+     *
+     * Disabling or enabling internally generated constraint triggers requires
+     * superuser privileges. Managed PostgreSQL roles in production typically
+     * are not superusers, so the seeder degrades gracefully for them.
+     */
+    private static function roleIsSuperuser(): bool
+    {
+        $row = DB::selectOne('SELECT rolsuper FROM pg_roles WHERE rolname = current_user');
+
+        return $row !== null && $row->rolsuper === 't';
     }
 }

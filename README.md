@@ -65,6 +65,8 @@ public function run(): void
 }
 ```
 
+> **Note:** On PostgreSQL, the village seeder temporarily disables foreign key triggers during the bulk insert to keep seeding fast. That statement requires a superuser role. If the database role is not a superuser (common with managed PostgreSQL in production), the seeder prints a warning and continues with foreign key checks enabled — seeding succeeds, just slower.
+
 ### 3. Auto-download & Seed
 
 If you want to combine download and seed in a single step, you can call the download command before the seeder:
@@ -93,7 +95,7 @@ $village = Village::with('district.regency.province')
     ->where('postal_code', '60111')
     ->first();
 
-// Result: Gubeng → Kota Surabaya → Jawa Timur
+// Result: Keputih → Sukolilo → Kota Surabaya → Jawa Timur
 ```
 
 ```php
@@ -209,6 +211,11 @@ $village = Village::with('district.regency.province')
 - Laravel ^11.0 / ^12.0 / ^13.0
 
 ## Changelog
+
+### v1.1.7
+- Guard `DISABLE TRIGGER ALL` in `VillageSeeder` behind a superuser check — non-superuser roles now seed with a warning instead of failing with a permission error
+- Remove dead progress bar code from all seeders (`Illuminate\Database\Seeder` has no `$output` property, so those blocks never executed)
+- Fix incorrect postal code 60111 example in README (Keputih, Kecamatan Sukolilo per Pos Indonesia data)
 
 ### v1.1.6
 - Fix progress bar not displaying in terminal during `postcode:seed`
