@@ -34,28 +34,33 @@ class DistrictSeeder extends Seeder
         $this->command?->info('Seeding districts...');
 
         $rows = [];
+        $total = 0;
+        $now = now();
 
         foreach ($districtsByRegency as $regName => $districtNames) {
             $regencyId = $regencyMap[$regName] ?? null;
-
-            if ($regencyId === null) {
-                continue;
-            }
+            if ($regencyId === null) continue;
 
             foreach ($districtNames as $name) {
                 $rows[] = [
                     'regency_id' => $regencyId,
                     'name' => $name,
-                    'created_at' => now(),
-                    'updated_at' => now(),
+                    'created_at' => $now,
+                    'updated_at' => $now,
                 ];
+                $total++;
+
+                if (count($rows) >= self::CHUNK_SIZE) {
+                    $districtModel::insert($rows);
+                    $rows = [];
+                }
             }
         }
 
-        foreach (array_chunk($rows, self::CHUNK_SIZE) as $chunk) {
-            $districtModel::insert($chunk);
+        if ($rows !== []) {
+            $districtModel::insert($rows);
         }
 
-        $this->command?->info('Seeded '.count($rows).' districts from postcode.');
+        $this->command?->info('Seeded '.$total.' districts from postcode.');
     }
 }
