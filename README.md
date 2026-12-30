@@ -212,6 +212,12 @@ $village = Village::with('district.regency.province')
 
 ## Changelog
 
+### v1.2.0
+- Chunked bulk inserts: provinces, regencies, and districts now insert 1,000 rows per statement instead of one `updateOrCreate` per row
+- `VillageSeeder` streams rows into 1,000-row chunks and reports `Inserted X/N chunks.` per wave — no more silent multi-minute runs on the full 85,595-village dataset
+- Optional parallel seeding: set `POSTCODE_SEED_WORKERS=n` (PostgreSQL only) to seed `n` chunks per wave through Laravel's `Concurrency` process driver; chunks pass to child processes as temp JSON files because Linux caps a single env entry at 128 KiB (E2BIG)
+- Idempotency contract unchanged — a filled table is skipped; recovery stays `postcode:reset && postcode:seed`
+
 ### v1.1.7
 - Guard `DISABLE TRIGGER ALL` in `VillageSeeder` behind a superuser check — non-superuser roles now seed with a warning instead of failing with a permission error
 - Remove dead progress bar code from all seeders (`Illuminate\Database\Seeder` has no `$output` property, so those blocks never executed)

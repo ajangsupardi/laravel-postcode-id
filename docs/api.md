@@ -39,12 +39,15 @@ Seeds all postcode tables (provinces, regencies, districts, villages) from the d
 php artisan postcode:seed
 ```
 
-**Options:** None
+**Options:** None (configure parallelism through the `POSTCODE_SEED_WORKERS` environment variable instead)
 
-**Output:** All 4 tables populated with data from Pos Indonesia
+**Output:** All 4 tables populated with data from Pos Indonesia, with per-wave progress (`Inserted X/N chunks.`) during the village insert
 
 {: .tip }
 This command is a convenient alternative to `php artisan db:seed --class=...`, which can fail on Linux due to shell backslash escaping.
+
+{: .note }
+Villages insert in 1,000-row chunks. On PostgreSQL you can set `POSTCODE_SEED_WORKERS=4` (any value ≥ 2) to seed several chunks per wave through parallel worker processes — roughly 4× faster on the full 85,595-village dataset. Other drivers stay sequential.
 
 ---
 

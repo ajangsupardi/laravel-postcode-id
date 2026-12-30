@@ -89,6 +89,9 @@ Run the seeder to populate your database:
 php artisan postcode:seed
 ```
 
+{: .tip }
+On PostgreSQL, export `POSTCODE_SEED_WORKERS=4` before seeding to insert villages through 4 parallel workers — the full 85,595-village dataset drops from minutes to seconds. Progress prints per wave (`Inserted X/N chunks.`).
+
 Or add to your `DatabaseSeeder.php`:
 
 ```php
