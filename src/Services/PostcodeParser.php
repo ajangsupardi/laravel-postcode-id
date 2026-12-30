@@ -45,8 +45,6 @@ class PostcodeParser
             throw new \RuntimeException("CSV file not found: {$csvPath}. Run 'php artisan postcode:download' first.");
         }
 
-        $rows = $this->parseCsv($csvPath);
-
         $provinces = [];
         $regencies = [];
         $districts = [];
@@ -56,7 +54,24 @@ class PostcodeParser
         $seenRegencies = [];
         $seenDistricts = [];
 
-        foreach ($rows as $row) {
+        $handle = fopen($csvPath, 'r');
+        $header = fgetcsv($handle);
+
+        if ($header === false) {
+            fclose($handle);
+            throw new \RuntimeException("CSV file is empty: {$csvPath}");
+        }
+
+        if ($header !== self::EXPECTED_CSV_HEADER) {
+            fclose($handle);
+            $actual = implode(', ', $header);
+            $expected = implode(', ', self::EXPECTED_CSV_HEADER);
+            throw new \RuntimeException("Unexpected CSV header. Expected [{$expected}], got [{$actual}]. The CSV format may have changed — re-run 'php artisan postcode:download'.");
+        }
+
+        while (($data = fgetcsv($handle)) !== false) {
+            $row = array_combine($header, $data);
+
             $provUpper = strtoupper($row['provinsi']);
             $provName = self::DB_PROVINCE_NAMES[$provUpper] ?? $this->titleCase($row['provinsi']);
             if (! isset($seenProvinces[$provName])) {
@@ -85,6 +100,8 @@ class PostcodeParser
                 ];
             }
         }
+
+        fclose($handle);
 
         $this->parsedData = [
             'provinces' => $provinces,
@@ -119,34 +136,6 @@ class PostcodeParser
     public function getVillages(): array
     {
         return $this->parse()['villages'];
-    }
-
-    private function parseCsv(string $path): array
-    {
-        $handle = fopen($path, 'r');
-
-        $header = fgetcsv($handle);
-        if ($header === false) {
-            fclose($handle);
-            throw new \RuntimeException("CSV file is empty: {$path}");
-        }
-
-        if ($header !== self::EXPECTED_CSV_HEADER) {
-            fclose($handle);
-            $actual = implode(', ', $header);
-            $expected = implode(', ', self::EXPECTED_CSV_HEADER);
-
-            throw new \RuntimeException("Unexpected CSV header. Expected [{$expected}], got [{$actual}]. The CSV format may have changed — re-run 'php artisan postcode:download'.");
-        }
-
-        $rows = [];
-        while (($data = fgetcsv($handle)) !== false) {
-            $rows[] = array_combine($header, $data);
-        }
-
-        fclose($handle);
-
-        return $rows;
     }
 
     private function parseRegencyName(string $kab): string

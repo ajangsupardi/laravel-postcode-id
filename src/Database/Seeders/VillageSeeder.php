@@ -36,9 +36,6 @@ class VillageSeeder extends Seeder
         $allDistricts = $districtModel::select('id', 'name', 'regency_id')->get()
             ->keyBy(fn ($d) => $d->regency_id.'|'.$d->name);
 
-        $rows = [];
-        $chunks = [];
-        $total = 0;
         $tableName = app($villageModel)->getTable();
 
         $this->command?->info('Seeding villages...');
@@ -57,9 +54,16 @@ class VillageSeeder extends Seeder
             }
         }
 
+        $workers = (int) env('POSTCODE_SEED_WORKERS', 0);
+        $useParallel = $workers > 1 && DB::getDriverName() === 'pgsql';
+
         try {
-            // Resolve every parent once, then stream rows into chunks so
-            // peak memory stays flat instead of holding all 85k rows twice.
+            $total = 0;
+            $chunkCount = 0;
+            $rows = [];
+            $now = now();
+            $tempFiles = [];
+
             foreach ($villagesByDistrict as $key => $villageData) {
                 $parts = explode('|', $key);
                 $regName = $parts[0] ?? '';
@@ -80,22 +84,37 @@ class VillageSeeder extends Seeder
                         'district_id' => $district->id,
                         'name' => $village['name'],
                         'postal_code' => $village['postal_code'],
-                        'created_at' => now(),
-                        'updated_at' => now(),
+                        'created_at' => $now,
+                        'updated_at' => $now,
                     ];
                     $total++;
 
                     if (count($rows) >= self::CHUNK_SIZE) {
-                        $chunks[] = array_splice($rows, 0, self::CHUNK_SIZE);
+                        $chunkCount++;
+                        if ($useParallel) {
+                            $tempFiles[] = $this->writeChunkFile($villageModel, $rows);
+                        } else {
+                            $villageModel::insert($rows);
+                            $this->command?->info(sprintf('Inserted %d chunks.', $chunkCount));
+                        }
+                        $rows = [];
                     }
                 }
             }
 
             if ($rows !== []) {
-                $chunks[] = $rows;
+                $chunkCount++;
+                if ($useParallel) {
+                    $tempFiles[] = $this->writeChunkFile($villageModel, $rows);
+                } else {
+                    $villageModel::insert($rows);
+                    $this->command?->info(sprintf('Inserted %d chunks.', $chunkCount));
+                }
             }
 
-            $this->insertChunks($villageModel, $chunks);
+            if ($useParallel) {
+                $this->insertConcurrently($villageModel, $tempFiles, $workers, $chunkCount);
+            }
         } finally {
             if ($triggersDisabled) {
                 DB::statement('ALTER TABLE '.$tableName.' ENABLE TRIGGER ALL');
@@ -106,53 +125,18 @@ class VillageSeeder extends Seeder
     }
 
     /**
-     * Insert the chunks sequentially with per-wave progress, or through
-     * parallel child processes when the caller passes a worker count.
-     *
-     * Laravel's Concurrency process driver passes each task to the child as
-     * an environment variable, and Linux caps a single env entry at 128 KiB
-     * (E2BIG) — a serialised 1,000-row chunk exceeds that. So each chunk is
-     * written to a temp JSON file and the child only receives the path; the
-     * parent removes the files once the run completes.
-     *
-     * @param  list<list<array<string, mixed>>>  $chunks
-     */
-    private function insertChunks(string $villageModel, array $chunks): void
-    {
-        $workers = (int) env('POSTCODE_SEED_WORKERS', 0);
-
-        if ($workers > 1 && DB::getDriverName() === 'pgsql') {
-            $this->insertConcurrently($villageModel, $chunks, $workers);
-
-            return;
-        }
-
-        $total = count($chunks);
-
-        foreach ($chunks as $index => $chunk) {
-            $villageModel::insert($chunk);
-            $this->command?->info(sprintf('Inserted %d/%d chunks.', $index + 1, $total));
-        }
-    }
-
-    /**
      * Insert chunks through worker processes in waves of $workers.
      *
-     * @param  list<list<array<string, mixed>>>  $chunks
+     * @param  list<string>  $tempFiles
      */
-    private function insertConcurrently(string $villageModel, array $chunks, int $workers): void
+    private function insertConcurrently(string $villageModel, array $tempFiles, int $workers, int $totalChunks): void
     {
-        $total = count($chunks);
-        $batches = array_chunk($chunks, $workers);
-        $files = [];
+        $batches = array_chunk($tempFiles, $workers);
 
         foreach ($batches as $batchIndex => $batch) {
             $tasks = [];
 
-            foreach ($batch as $chunk) {
-                $path = $this->writeChunkFile($villageModel, $chunk);
-                $files[] = $path;
-
+            foreach ($batch as $path) {
                 $tasks[] = static fn (): bool => self::insertChunkFromFile($villageModel, $path);
             }
 
@@ -165,10 +149,10 @@ class VillageSeeder extends Seeder
             }
 
             $done = ($batchIndex + 1) * $workers;
-            $this->command?->info(sprintf('Inserted %d/%d chunks.', min($done, $total), $total));
+            $this->command?->info(sprintf('Inserted %d/%d chunks.', min($done, $totalChunks), $totalChunks));
         }
 
-        array_map('unlink', $files);
+        array_map('unlink', $tempFiles);
     }
 
     /**
