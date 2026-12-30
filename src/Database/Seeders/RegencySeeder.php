@@ -33,28 +33,33 @@ class RegencySeeder extends Seeder
         $this->command?->info('Seeding regencies...');
 
         $rows = [];
+        $total = 0;
+        $now = now();
 
         foreach ($regenciesByProvince as $provName => $regencyNames) {
             $provinceId = $provinceMap[$provName] ?? null;
-
-            if ($provinceId === null) {
-                continue;
-            }
+            if ($provinceId === null) continue;
 
             foreach ($regencyNames as $name) {
                 $rows[] = [
                     'province_id' => $provinceId,
                     'name' => $name,
-                    'created_at' => now(),
-                    'updated_at' => now(),
+                    'created_at' => $now,
+                    'updated_at' => $now,
                 ];
+                $total++;
+
+                if (count($rows) >= self::CHUNK_SIZE) {
+                    $regencyModel::insert($rows);
+                    $rows = [];
+                }
             }
         }
 
-        foreach (array_chunk($rows, self::CHUNK_SIZE) as $chunk) {
-            $regencyModel::insert($chunk);
+        if ($rows !== []) {
+            $regencyModel::insert($rows);
         }
 
-        $this->command?->info('Seeded '.count($rows).' regencies from postcode.');
+        $this->command?->info('Seeded '.$total.' regencies from postcode.');
     }
 }
