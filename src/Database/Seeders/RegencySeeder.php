@@ -8,6 +8,12 @@ use Illuminate\Support\Facades\Config;
 
 class RegencySeeder extends Seeder
 {
+    /**
+     * The full dataset holds 514 regencies; 1,000-row bulk INSERTs keep the
+     * write count low without holding the whole table in one statement.
+     */
+    private const CHUNK_SIZE = 1000;
+
     public function run(): void
     {
         $regencyModel = Config::get('postcode.models.regency');
@@ -23,26 +29,32 @@ class RegencySeeder extends Seeder
         $regenciesByProvince = $parser->getRegencies();
 
         $provinceMap = $provinceModel::pluck('id', 'name')->toArray();
-        $total = 0;
 
         $this->command?->info('Seeding regencies...');
 
+        $rows = [];
+
         foreach ($regenciesByProvince as $provName => $regencyNames) {
-            if (! isset($provinceMap[$provName])) {
+            $provinceId = $provinceMap[$provName] ?? null;
+
+            if ($provinceId === null) {
                 continue;
             }
 
-            $provinceId = $provinceMap[$provName];
-
             foreach ($regencyNames as $name) {
-                $regencyModel::updateOrCreate(
-                    ['name' => $name, 'province_id' => $provinceId],
-                    []
-                );
-                $total++;
+                $rows[] = [
+                    'province_id' => $provinceId,
+                    'name' => $name,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ];
             }
         }
 
-        $this->command?->info('Seeded '.$total.' regencies from postcode.');
+        foreach (array_chunk($rows, self::CHUNK_SIZE) as $chunk) {
+            $regencyModel::insert($chunk);
+        }
+
+        $this->command?->info('Seeded '.count($rows).' regencies from postcode.');
     }
 }

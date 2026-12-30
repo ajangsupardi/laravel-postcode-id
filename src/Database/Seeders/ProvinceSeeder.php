@@ -8,6 +8,12 @@ use Illuminate\Support\Facades\Config;
 
 class ProvinceSeeder extends Seeder
 {
+    /**
+     * The full dataset holds 38 provinces; one bulk INSERT is the simplest
+     * fast path and keeps the idempotency contract of "already seeded → skip".
+     */
+    private const ROWS = 38;
+
     public function run(): void
     {
         $model = Config::get('postcode.models.province');
@@ -38,15 +44,18 @@ class ProvinceSeeder extends Seeder
 
         $this->command?->info('Seeding provinces...');
 
-        foreach ($provinces as $name) {
-            $code = $isoMap[$name] ?? strtoupper(substr($name, 0, 2));
+        $rows = array_map(
+            fn (string $name): array => [
+                'code' => $isoMap[$name] ?? strtoupper(substr($name, 0, 2)),
+                'name' => $name,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            $provinces,
+        );
 
-            $model::updateOrCreate(
-                ['code' => $code],
-                ['name' => $name]
-            );
-        }
+        $model::insert($rows);
 
-        $this->command?->info('Seeded '.count($provinces).' provinces from postcode.');
+        $this->command?->info('Seeded '.count($rows).' provinces from postcode.');
     }
 }

@@ -8,6 +8,13 @@ use Illuminate\Support\Facades\Config;
 
 class DistrictSeeder extends Seeder
 {
+    /**
+     * The full dataset holds 7,277 districts; one updateOrCreate per row
+     * meant ±7,300 round-trips, which is most of the seed wall time. Bulk
+     * 1,000-row INSERTs bring that to a handful of statements.
+     */
+    private const CHUNK_SIZE = 1000;
+
     public function run(): void
     {
         $districtModel = Config::get('postcode.models.district');
@@ -23,26 +30,32 @@ class DistrictSeeder extends Seeder
         $districtsByRegency = $parser->getDistricts();
 
         $regencyMap = $regencyModel::pluck('id', 'name')->toArray();
-        $total = 0;
 
         $this->command?->info('Seeding districts...');
 
+        $rows = [];
+
         foreach ($districtsByRegency as $regName => $districtNames) {
-            if (! isset($regencyMap[$regName])) {
+            $regencyId = $regencyMap[$regName] ?? null;
+
+            if ($regencyId === null) {
                 continue;
             }
 
-            $regencyId = $regencyMap[$regName];
-
             foreach ($districtNames as $name) {
-                $districtModel::updateOrCreate(
-                    ['name' => $name, 'regency_id' => $regencyId],
-                    []
-                );
-                $total++;
+                $rows[] = [
+                    'regency_id' => $regencyId,
+                    'name' => $name,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ];
             }
         }
 
-        $this->command?->info('Seeded '.$total.' districts from postcode.');
+        foreach (array_chunk($rows, self::CHUNK_SIZE) as $chunk) {
+            $districtModel::insert($chunk);
+        }
+
+        $this->command?->info('Seeded '.count($rows).' districts from postcode.');
     }
 }
